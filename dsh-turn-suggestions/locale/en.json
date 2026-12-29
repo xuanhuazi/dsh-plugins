@@ -1,0 +1,4 @@
+{
+  "title": "Composer prompt suggestions",
+  "description": "Show one gray ghost-text suggestion in the empty composer after each completed turn. Press Tab or Right Arrow to accept it as an editable draft."
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session statistics cards",
+    "description": "Show context occupancy, turns and steps, generation speed, token usage and cache hit as separate right-hand session panel cards.",
+    "detail": "docs/DETAIL.md"
+  }
+}

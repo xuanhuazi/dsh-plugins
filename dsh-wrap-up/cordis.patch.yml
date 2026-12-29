@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-wrap-up
+      name: '@local/dsh-wrap-up'

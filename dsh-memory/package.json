@@ -1,0 +1,27 @@
+{
+  "name": "@local/dsh-memory",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Claude Code-inspired persistent memory for DeepSeek Harness: always-on instructions, scoped Markdown topics, generated MEMORY.md index, keyword search, tools, command and management UI.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js", "client.js", "src", "locale", "docs", "README.md", "icon.svg", "cordis.patch.yml"
+  ],
+  "scripts": { "test": "node --test tests/core.test.mjs tests/host.test.mjs" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-settings"]
+    }
+  }
+}

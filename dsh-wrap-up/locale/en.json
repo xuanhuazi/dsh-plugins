@@ -1,0 +1,4 @@
+{
+  "title": "End-of-turn wrap-up card",
+  "description": "When the model calls the wrap_up tool, show a short recap, an optional decision question and 1–2 next-step buttons below the final answer. Clicking a button sends the next prompt."
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: session-stats-cards
+      name: '@local/dsh-session-stats-cards'

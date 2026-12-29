@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话统计卡片",
+    "description": "在右侧会话面板中以独立卡片展示上下文占用、轮次与步数、生成速度、Token 用量和缓存命中。",
+    "detail": "docs/DETAIL.md"
+  }
+}

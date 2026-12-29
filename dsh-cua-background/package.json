@@ -1,0 +1,26 @@
+{
+  "name": "@local/dsh-cua-background",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH Windows computer-use 后台模式：禁止前台/系统键鼠，保留窗口消息与无障碍后台操作。",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "scripts",
+    "cordis.patch.yml",
+    "tests",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
