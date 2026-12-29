@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-cua-background",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "DSH Windows computer-use 后台模式：禁止前台/系统键鼠，保留窗口消息与无障碍后台操作。",
+  "description": "DSH Windows computer-use 严格后台模式：禁止前台/系统键鼠及会激活目标应用的 UIA 写操作，保留后台窗口消息与只读无障碍。",
   "license": "MIT",
   "exports": {
     ".": "./index.js",

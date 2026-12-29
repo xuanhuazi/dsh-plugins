@@ -60,7 +60,7 @@ import { Duplex, PassThrough, Writable } from "node:stream";
 import assert from "node:assert/strict";
 import { Socket } from "node:net";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createBackgroundChannel, createBackgroundGuidance } from "./background-channel.js";
+import { createBackgroundChannel, createBackgroundGuidance } from "./background-channel.js?v=3";
 
 const BUILTIN_NODE_MODULES = join(process.resourcesPath, "app.asar", "dsh", "node_modules");
 const BUILTIN_WINDOWS_ROOT = join(BUILTIN_NODE_MODULES, "@deepseek-ai", "dsh-cua-windows");

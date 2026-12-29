@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
-import { createBackgroundChannel, translateTypeText } from '../lib/background-channel.js'
+import { createBackgroundChannel, createBackgroundGuidance, translateTypeText } from '../lib/background-channel.js'
 
 function createHarness(onRequest) {
   const stdin = new PassThrough()
@@ -102,6 +102,58 @@ test('blocks activate, show, launchApp, paste and scroll without reaching the he
     const reply = h.replies.find((item) => item.id === `blocked-${method}`)
     assert.equal(reply.error.code, 'BACKGROUND_MODE_UNSUPPORTED')
   }
+})
+
+test('blocks target-provider UIA mutations that can restore or activate the app', async () => {
+  const h = createHarness()
+  for (const method of ['invoke', 'setValue', 'performAction', 'selectText']) {
+    h.write({ id: `blocked-${method}`, method, params: { appHandle: 'a', windowId: '1' } })
+  }
+  await h.waitFor(() => h.replies.length === 4)
+  assert.equal(h.requests.length, 0)
+  for (const method of ['invoke', 'setValue', 'performAction', 'selectText']) {
+    const reply = h.replies.find((item) => item.id === `blocked-${method}`)
+    assert.equal(reply.error.code, 'BACKGROUND_MODE_BLOCKED')
+    assert.match(reply.error.message, /UI Automation provider/)
+    assert.match(reply.error.message, /did not send it to the target application/)
+  }
+})
+
+test('removes a false useSystemInput flag and rejects true before the helper', async () => {
+  const h = createHarness((frame, respond) => respond({ result: { dispatched: true } }))
+  h.write({ id: 'click-false', method: 'click', params: { appHandle: 'a', x: 1, useSystemInput: false } })
+  h.write({ id: 'click-true', method: 'click', params: { appHandle: 'a', x: 1, useSystemInput: true } })
+  await h.waitFor(() => h.replies.length === 2)
+  assert.equal(h.requests.length, 1)
+  assert.equal(h.requests[0].id, 'click-false')
+  assert.equal(h.requests[0].params.useSystemInput, undefined)
+  const rejected = h.replies.find((item) => item.id === 'click-true')
+  assert.equal(rejected.error.code, 'BACKGROUND_MODE_BLOCKED')
+  assert.match(rejected.error.message, /useSystemInput: true/)
+})
+
+test('surfaces an application-side foreground change after forwarded input', async () => {
+  const h = createHarness((frame, respond) => {
+    respond({ result: { dispatched: true, foregroundChanged: frame.id === 'click-raised' } })
+  })
+  h.write({ id: 'click-safe', method: 'click', params: { appHandle: 'a', x: 1 } })
+  h.write({ id: 'click-raised', method: 'click', params: { appHandle: 'a', x: 2 } })
+  await h.waitFor(() => h.replies.length === 2)
+  assert.deepEqual(h.replies.find((item) => item.id === 'click-safe'), {
+    id: 'click-safe', result: { dispatched: true, foregroundChanged: false },
+  })
+  const changed = h.replies.find((item) => item.id === 'click-raised')
+  assert.equal(changed.error.code, 'BACKGROUND_FOCUS_CHANGED')
+  assert.match(changed.error.message, /was dispatched/)
+  assert.match(changed.error.message, /may have restored or activated itself/)
+})
+
+test('guidance no longer recommends operations that strict background mode blocks', () => {
+  const guidance = createBackgroundGuidance('base')
+  assert.match(guidance, /invoke, setValue, performAction and selectText are blocked/)
+  assert.match(guidance, /useSystemInput: true are rejected/)
+  assert.doesNotMatch(guidance, /Use accessibility first/)
+  assert.doesNotMatch(guidance, /use setValue for non-ASCII/i)
 })
 
 test('translates typeText into sequential background pressKey requests', async () => {

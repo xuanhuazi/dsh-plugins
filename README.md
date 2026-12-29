@@ -13,13 +13,13 @@
 | `dsh-memory` | `@local/dsh-memory` | 独立持久记忆：用户 / 项目 / 本地作用域、长期指令、Markdown 主题、自动生成的 `MEMORY.md` 索引、`memory_*` 工具、`/memory` 命令及整页管理 UI。 | 不依赖 Mnemon；数据默认保存在本机 `~/.dsh/dsh-memory`。 |
 | `dsh-wrap-up` | `@local/dsh-wrap-up` | 回合末尾 wrap-up 卡片：模型调用 `wrap_up` 后展示简短总结、一个待确认问题和 1–2 个下一步按钮，点击按钮即发送对应下一轮消息。 | 需要在对话中让模型使用 `wrap_up` 工具；完整正文不会被打断。 |
 | `dsh-turn-suggestions` | `@local/dsh-turn-suggestions` | 每轮正常回复结束后，在空输入框中生成一条灰色斜体下一步建议；按 **Tab** 或 **→** 接受为可编辑草稿，再按 **Enter** 才发送。 | 需要配置辅助模型或保持 DSH 默认辅助模型可用。 |
-| `dsh-cua-background` | `@local/dsh-cua-background` | Windows `computer-use` 后台模式：不激活/置前窗口，不移动系统鼠标、不发送系统键鼠输入；保留后台窗口消息、UIA 和截图。 | **仅 Windows**；需禁用内置 `cua-windows`，再启用本插件；依赖当前 DSH 内置 `dsh-cua-windows` 布局。 |
+| `dsh-cua-background` | `@local/dsh-cua-background` | Windows `computer-use` 严格后台模式：不激活/置前窗口，不移动系统鼠标、不发送系统键鼠输入；保留后台窗口消息、只读 UIA 和截图，并拦截可能导致目标应用自行激活的 UIA 写操作。 | **仅 Windows**；需禁用内置 `cua-windows`，再启用本插件；依赖当前 DSH 内置 `dsh-cua-windows` 布局。 |
 
 ## 安装
 
 ### 方式一：在 DSH 界面安装（推荐）
 
-1. 从本仓库的 **Releases** 下载 `dsh-plugins-v0.1.0.zip` 并解压。
+1. 从本仓库的 **Releases** 下载 `dsh-plugins-v0.1.1.zip` 并解压。
 2. 打开 DSH 的 **插件 → 添加插件 → 本地插件包**，逐个选择需要的插件目录，例如：
    - `dsh-plugins/dsh-memory`
    - `dsh-plugins/dsh-wrap-up`
@@ -98,8 +98,9 @@ plugin_manager set_plugin target="include:dsh-memory" enabled=true
 ### CUA 后台桌面操作
 
 - Windows DSH Desktop 使用。启用前请按 `dsh-cua-background/README.md` 禁用内置 `cua-windows`，否则两个 provider 会争用 `dsh-cua`。
-- 支持后台窗口消息、UIA、截图、后台鼠标/键盘（窗口消息投递）；`activate`/`show`/`launchApp` 会被拒绝，`paste`/`scroll` 明确不支持，`typeText` 仅支持可打印 ASCII/Tab/换行。
-- 部分 UWP/WPF/WinUI/Chromium 控件会忽略后台输入；优先使用无障碍 `performAction` / `invoke` / `setValue` / `selectText`，不支持时请向用户说明限制。
+- 支持后台窗口消息、只读 UIA、截图、后台鼠标/键盘（窗口消息投递）。`activate`/`show`/`launchApp` 与 `invoke`/`setValue`/`performAction`/`selectText` 都会被拒绝；`paste`/`scroll` 明确不支持，`typeText` 仅支持可打印 ASCII/Tab/换行，`useSystemInput: true` 会被拒绝。
+- UIA 写操作运行在目标应用的 UI Automation provider 中，应用可能借机恢复最小化窗口或激活自身，因此严格后台模式不再允许。若某个操作已经发出且回复显示前台变化，工具返回 `BACKGROUND_FOCUS_CHANGED`。
+- 部分 UWP/WPF/WinUI/Chromium 控件会忽略后台输入；请改用后台键鼠触发（若有效）、只读 `getState`/`listActions`，或请用户操作，不要声称可通过已屏蔽的 UIA 写操作完成。
 - 内置 `dsh-cua-windows` 升级后，可能需要用 `dsh-cua-background/scripts/build-windows-provider.cjs` 重新生成适配文件；脚本和步骤见该插件 README。
 
 ## 开发与测试
@@ -128,10 +129,10 @@ node --test dsh-wrap-up/tests/*.test.mjs
 版本标签与压缩包由仓库维护者构建：
 
 ```bash
-node scripts/pack-release.mjs v0.1.0
+node scripts/pack-release.mjs v0.1.1
 ```
 
-脚本要求工作区干净，基于当前 Git 提交生成 `dist/dsh-plugins-v0.1.0.zip` 与 `dist/SHA256SUMS.txt`，再上传到 GitHub Releases。
+脚本要求工作区干净，基于当前 Git 提交生成 `dist/dsh-plugins-v0.1.1.zip` 与 `dist/SHA256SUMS.txt`，再上传到 GitHub Releases。
 
 ## 许可证
 

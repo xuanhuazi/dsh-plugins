@@ -7,6 +7,22 @@ const BLOCKED_METHODS = new Map([
   ['launchApp', 'launchApp may bring the launched application to the foreground'],
 ])
 
+// These operations are executed by the target application's own UI Automation
+// provider. The helper cannot keep that provider from restoring a minimized
+// window, focusing a sibling window, or activating the application as a side
+// effect. They are therefore not safe in strict background mode.
+const BLOCKED_UIA_METHODS = new Map([
+  ['invoke', 'invoke runs inside the target application UI Automation provider and may restore or activate its window'],
+  ['setValue', 'setValue runs inside the target application UI Automation provider and may restore or activate its window'],
+  ['performAction', 'performAction runs inside the target application UI Automation provider and may restore or activate its window'],
+  ['selectText', 'selectText runs inside the target application UI Automation provider and may restore or activate its window'],
+])
+
+const UNSAFE_FORWARDED_METHODS = new Set([
+  'mouseMove', 'toggleMouse', 'click', 'drag', 'pressKey', 'sendKeyEvent',
+  'typeText', 'screenshot', 'getState', 'listActions', 'getActionSchema',
+])
+
 const SHIFTED = new Map([
   ['~', '`'], ['!', '1'], ['@', '2'], ['#', '3'], ['$', '4'], ['%', '5'],
   ['^', '6'], ['&', '7'], ['*', '8'], ['(', '9'], [')', '0'], ['_', '-'],
@@ -35,7 +51,7 @@ export function translateTypeText(text) {
     const code = ch.codePointAt(0)
     throw backgroundError(
       'BACKGROUND_TYPE_UNSUPPORTED',
-      `Background typeText only supports printable ASCII plus Tab and newline; character U+${code.toString(16).toUpperCase().padStart(4, '0')} was rejected before any input. Use setValue for non-ASCII text when the target exposes a value pattern.`,
+      `Background typeText only supports printable ASCII plus Tab and newline; character U+${code.toString(16).toUpperCase().padStart(4, '0')} was rejected before any input. Strict background mode cannot enter non-ASCII text; ask the user to type it or use the foreground provider.`,
     )
   }
   return result
@@ -59,13 +75,16 @@ export function createBackgroundGuidance(baseGuidance) {
 
 ## DSH background computer-use mode (Windows)
 
-This DSH profile replaces the standard Windows CUA provider with a background-only provider. It never activates, raises, reveals, launches, moves the system pointer, or sends system keyboard input. Work only with applications that are already running and select the exact window returned by listWindows.
+This DSH profile replaces the standard Windows CUA provider with a strict background-only provider. It never activates, raises, reveals, launches, moves the system pointer, or sends system keyboard input. Work only with applications that are already running and select the exact window returned by listWindows.
 
-- Use accessibility first: listActions/getActionSchema, performAction, invoke, setValue and selectText can often complete background changes without focus.
-- mouseMove, click, toggleMouse, drag, pressKey and sendKeyEvent are posted to the selected window. Some UWP, WPF, WinUI and Chromium controls ignore posted pointer or keyboard messages; if an action is not effective, inspect state again and choose an accessibility action or ask the user instead of trying to bring the window forward.
+- Read-only accessibility is available: getState, listActions and getActionSchema.
+- invoke, setValue, performAction and selectText are blocked with BACKGROUND_MODE_BLOCKED. They run inside the target application UI Automation provider, which can restore a minimized window or activate/focus the application even when the CUA helper itself never calls activate or show.
+- mouseMove, click, toggleMouse, drag, pressKey and sendKeyEvent are posted to the selected window. Some UWP, WPF, WinUI and Chromium controls ignore posted pointer or keyboard messages; if an action is not effective, inspect state again and ask the user instead of trying to bring the window forward.
 - activate, show and launchApp are blocked with BACKGROUND_MODE_BLOCKED. getApp can reach an already running application, but it cannot launch a stopped one in this mode.
-- paste and scroll are blocked with BACKGROUND_MODE_UNSUPPORTED because the legacy Windows helper routes both through the system input queue. Use setValue for text and accessibility actions or background keyboard keys for navigation.
-- typeText accepts printable ASCII, Tab and newlines; it is translated into background pressKey events. Non-ASCII text is rejected before any input (use setValue). For Chinese or other Unicode input, target a value-pattern field or ask the user.
+- paste and scroll are blocked with BACKGROUND_MODE_UNSUPPORTED because the legacy Windows helper routes both through the system input queue. Use background keyboard keys for navigation where supported.
+- typeText accepts printable ASCII, Tab and newlines; it is translated into background pressKey events. Non-ASCII text is rejected before any input. For Chinese or other Unicode input, ask the user to type it or use the foreground provider.
+- Requests with useSystemInput: true are rejected with BACKGROUND_MODE_BLOCKED before reaching the helper.
+- If the foreground window changes while a posted input action runs, the call returns BACKGROUND_FOCUS_CHANGED. That action already ran and the target application may have activated itself; stop and ask the user to review it before continuing.
 - Do not claim that a blocked operation succeeded. Report the background-mode limitation and the safest accessible alternative.`
 }
 
@@ -76,6 +95,7 @@ This DSH profile replaces the standard Windows CUA provider with a background-on
 export function createBackgroundChannel(inner) {
   const stdout = new PassThrough()
   const pending = new Map()
+  const forwarded = new Map()
   const activeOps = new Map()
   let inputBuffer = Buffer.alloc(0)
   let outputBuffer = Buffer.alloc(0)
@@ -102,6 +122,7 @@ export function createBackgroundChannel(inner) {
   const failPending = (error) => {
     for (const { reject } of pending.values()) reject(error)
     pending.clear()
+    forwarded.clear()
   }
 
   inner.stdout.on('data', (chunk) => {
@@ -120,6 +141,17 @@ export function createBackgroundChannel(inner) {
         if (frame.error) entry.reject(backgroundError(frame.error.code ?? 'NATIVE_ERROR', frame.error.message ?? 'Native operation failed'))
         else entry.resolve(frame.result)
         continue
+      }
+      if (frame && forwarded.has(frame.id)) {
+        const method = forwarded.get(frame.id)
+        forwarded.delete(frame.id)
+        if (frame.result && frame.result.foregroundChanged === true) {
+          replyError(frame.id, backgroundError(
+            'BACKGROUND_FOCUS_CHANGED',
+            `${method} was dispatched, but the foreground window changed while it was running. The target application may have restored or activated itself. Stop sending input to this window and ask the user to review it before continuing; background mode cannot undo an application-side activation.`,
+          ))
+          continue
+        }
       }
       if (!stdout.destroyed) stdout.write(line)
     }
@@ -205,17 +237,34 @@ export function createBackgroundChannel(inner) {
         `${method} is disabled in DSH background computer-use mode because ${BLOCKED_METHODS.get(method)}. The desktop was not changed; use an already running window or ask the user to open the application.`))
       return
     }
+    if (BLOCKED_UIA_METHODS.has(method)) {
+      replyError(frame.id, backgroundError('BACKGROUND_MODE_BLOCKED',
+        `${method} is disabled in strict DSH background computer-use mode because ${BLOCKED_UIA_METHODS.get(method)}. The helper did not send it to the target application. Use background mouse/keyboard window messages on an on-screen window, or ask the user to perform this UI action.`))
+      return
+    }
     if (method === 'paste') {
       replyError(frame.id, backgroundError('BACKGROUND_MODE_UNSUPPORTED',
-        'paste is disabled in DSH background computer-use mode because the Windows helper uses the system clipboard/input route. Use setValue with the desired text, or ask the user to paste it.'))
+        'paste is disabled in DSH background computer-use mode because the Windows helper uses the system clipboard/input route. Strict background mode cannot write arbitrary non-ASCII/control text; ask the user to paste it or use the foreground provider.'))
       return
     }
     if (method === 'scroll') {
       replyError(frame.id, backgroundError('BACKGROUND_MODE_UNSUPPORTED',
-        'scroll is disabled in DSH background computer-use mode because the Windows helper sends system mouse-wheel input. Prefer accessibility actions such as performAction, or background pressKey keys such as PageDown/PageUp/Home/End on a focused control; inspect state to confirm.'))
+        'scroll is disabled in DSH background computer-use mode because the Windows helper sends system mouse-wheel input. Use background pressKey window messages such as PageDown/PageUp/Home/End where the target handles them; inspect state to confirm, or ask the user.'))
       return
     }
     if (method === 'typeText') { startTypeText(frame); return }
+    if (frame?.params && Object.prototype.hasOwnProperty.call(frame.params, 'useSystemInput')) {
+      if (frame.params.useSystemInput === true) {
+        replyError(frame.id, backgroundError('BACKGROUND_MODE_BLOCKED',
+          `${method} requested useSystemInput: true. DSH background computer-use mode rejects system input before reaching the helper; the desktop was not changed. Use the background input route without useSystemInput or ask the user.`))
+        return
+      }
+      const { useSystemInput: _systemInput, ...params } = frame.params
+      frame = { ...frame, params }
+    }
+    if (UNSAFE_FORWARDED_METHODS.has(method) && frame && frame.id !== undefined) {
+      forwarded.set(frame.id, method)
+    }
     forwardFrame(frame)
   }
 
